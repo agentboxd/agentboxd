@@ -398,6 +398,8 @@ A non-2xx response raises `AgentboxdError` (also exported under its deprecated o
 `InternalServerError` (5xx). Network failures and timeouts raise `APIConnectionError`, with
 `status` set to 0. Errors also carry `details` (the API's details object, or None) and, on a 429,
 `retry_after` in seconds (e.g. for the workspace burst limit of sends per 5 minutes).
+If the header has no usable numeric delay, the client checks `details.retry_after_seconds`.
+If neither provides a finite, nonnegative delay, `retry_after` is `None`.
 
 ```python
 from agentboxd import AgentboxdError, RateLimitError

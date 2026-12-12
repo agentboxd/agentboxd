@@ -4,6 +4,11 @@ All notable changes to the `agentboxd` Python package. This project follows
 [Semantic Versioning](https://semver.org/); while the version is 0.x, minor releases may contain
 breaking changes, which are always listed here.
 
+## Unreleased
+
+- Ignore negative and non-finite retry delays. An invalid Retry-After header now falls back to
+  `details.retry_after_seconds` without masking the original error on numeric overflow.
+
 ## 0.1.2 (2026-11-24)
 
 - Agent memory: `memories.list`, `create`, `get`, `update` and `delete` on both clients. A memory is a note of up to

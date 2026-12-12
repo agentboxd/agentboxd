@@ -1,6 +1,7 @@
 import asyncio
 import builtins
 import json as _json
+import math
 import os
 import threading
 from collections.abc import Mapping, Sequence
@@ -171,13 +172,17 @@ def _env(names: tuple[str, ...]) -> Optional[str]:
 def _retry_after(response: httpx.Response, details: Any) -> Optional[float]:
     """Seconds to wait: the ``Retry-After`` header, else ``details.retry_after_seconds``."""
     header = response.headers.get("retry-after")
-    if header:
-        try:
-            return float(header)
-        except ValueError:
-            pass
     value = details.get("retry_after_seconds") if isinstance(details, dict) else None
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    for candidate in (header, value if isinstance(value, (int, float)) else None):
+        if candidate is None or isinstance(candidate, bool):
+            continue
+        try:
+            seconds = float(candidate)
+        except (ValueError, OverflowError):
+            continue
+        if math.isfinite(seconds) and seconds >= 0:
+            return seconds
+    return None
 
 
 def _signup_base_url(base_url: Optional[str]) -> str:

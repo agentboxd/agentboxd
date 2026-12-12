@@ -196,3 +196,25 @@ def test_refused_send_error_carries_code_message_details_and_docs_url(
     with pytest.raises(NotFoundError) as exc2:
         client.drafts.get("ibx_1", "nope")
     assert exc2.value.docs_url is None
+
+
+@pytest.mark.parametrize("header", ["inf", "NaN", "-1", "1e500", "invalid"])
+def test_invalid_retry_after_uses_details(client: Agentboxd, rec: Recorder, header: str) -> None:
+    rec.queue.append(
+        httpx.Response(
+            429,
+            headers={"Retry-After": header},
+            json={"error": {"details": {"retry_after_seconds": 7}}},
+        )
+    )
+    with pytest.raises(RateLimitError) as exc:
+        client.drafts.send("ibx_1", "drf_1")
+    assert exc.value.retry_after == 7
+
+
+@pytest.mark.parametrize("delay", [-1, 10**400, True])
+def test_invalid_retry_after_details(client: Agentboxd, rec: Recorder, delay: int) -> None:
+    rec.reply({"error": {"details": {"retry_after_seconds": delay}}}, status=429)
+    with pytest.raises(RateLimitError) as exc:
+        client.drafts.send("ibx_1", "drf_1")
+    assert exc.value.retry_after is None
