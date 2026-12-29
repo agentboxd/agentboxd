@@ -1167,6 +1167,50 @@ describe('timeouts, errors and safety', () => {
     const m = json(await call('get_message', { message_id: 'long' }));
     expect((m.extracted_text as string).length).toBeLessThan(8200);
     expect(m.extracted_text).toMatch(/truncated: 12000 more characters/);
+    expect(m.extracted_text).toContain('get_message with offset 0');
+  });
+
+  it('pages message bodies and serialized data without splitting a surrogate pair', async () => {
+    const body = 'a'.repeat(7999) + '😀' + 'b'.repeat(8000);
+    const data = { value: body };
+    const html = '<p>' + body.repeat(2) + '</p>';
+    fake.overrides.set('GET /v1/messages/long', {
+      status: 200,
+      body: makeMessage({ extracted_text: body, text: body + ' quoted', html, data }),
+    });
+    const args = { message_id: 'long', include_html: true, include_full_text: true };
+    const preview = json(await call('get_message', args));
+    expect(preview.extracted_text).toMatch(/^a{7999}\n/);
+    expect(preview.html).toContain('get_message with offset 0');
+    const pages = [];
+    for (let offset = 0; offset < html.length; offset += 8000) {
+      const r = await call('get_message', { ...args, offset });
+      expect(text(r).startsWith(UNTRUSTED_MARKER)).toBe(true);
+      const page = json(r);
+      expect(page).toMatchObject({ offset, next_offset: offset + 8000 < html.length ? offset + 8000 : null });
+      pages.push(page);
+    }
+    expect(pages[0]!.extracted_text).toBe('a'.repeat(7999));
+    expect(pages[1]!.extracted_text).toMatch(/^😀/);
+    expect(pages.map((p) => p.extracted_text).join('')).toBe(body);
+    expect(pages.map((p) => p.full_text).join('')).toBe(body + ' quoted');
+    expect(pages.map((p) => p.html).join('')).toBe(html);
+    expect(JSON.parse(pages.map((p) => p.data_json).join(''))).toEqual(data);
+    expect((await call('get_message', { ...args, offset: -1 })).isError).toBe(true);
+  });
+
+  it('points long drafts to get_draft and pages their text and data', async () => {
+    const args = { inbox_id: 'inb_1', draft_id: 'drf_1' };
+    const body = 'x'.repeat(8000) + 'tail';
+    fake.overrides.set('GET /v1/inboxes/inb_1/drafts/drf_1', {
+      status: 200,
+      body: makeDraft({ text: body, data: { body } }),
+    });
+    const preview = json(await call('get_draft', args));
+    expect(preview.text).toContain('get_draft with offset 0');
+    expect(preview.data_preview).toContain('get_draft with offset 0');
+    const last = json(await call('get_draft', { ...args, offset: 8000 }));
+    expect(last).toMatchObject({ text: 'tail', data_json: JSON.stringify({ body }).slice(8000), next_offset: null });
   });
 });
 
@@ -1301,6 +1345,7 @@ describe('security report #295', () => {
         call('search_email', { query: 'x' }),
         call('claim_messages', { inbox_id: 'inb_1' }),
         call('get_thread', { thread_id: 'thr_1' }),
+        call('get_message', { message_id: 'msg_w', include_html: true, include_full_text: true, offset: 0 }),
       ]);
       for (const r of results) {
         expect(r.isError).toBeFalsy();

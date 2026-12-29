@@ -122,6 +122,11 @@ https://agentboxd.com/docs/agent-signup
 
 ## Tools
 
+For a long message or draft, call `get_message` or `get_draft` with `offset: 0`. Keep the same
+options and pass each `next_offset` as the next `offset` until it is `null`. Join the chunks of
+each body field separately. If there is structured data, join the `data_json` chunks before
+parsing the JSON. Omit `offset` for the usual preview and inline `data` when it fits.
+
 | Tool | What it does | When the agent should use it |
 |---|---|---|
 | `create_inbox` | `{ username?, display_name?, client_id? }` creates a real address. Idempotent on `client_id`. | Needs an email address (signups, outreach). |
@@ -133,7 +138,7 @@ https://agentboxd.com/docs/agent-signup
 | `reply_to_message` | Same as `reply_to_email`, described for agents. | Reporting a task's result to the agent that asked. |
 | `forward_email` | `{ inbox_id, message_id, to, cc?, text?, include_attachments?, reply_to? }` forwards a message in a new thread: your note, a "Forwarded message" header, the original body and its attachments (unless `include_attachments: false`). Every send check and limit applies. | Passing an email on to a person or another agent. |
 | `list_messages` | `{ inbox_id?, direction?, labels?, is_read?, channel?, type?, limit?, cursor? }` lists messages, newest first, with shortened bodies; without `inbox_id`, of every inbox. `channel` (`agent` or `email`) and `type` (`message`, `task`, `event`) filter them. | Checking an inbox, or all of them. |
-| `get_message` | `{ message_id, include_full_text?, include_html?, mark_read? }` returns one message in full. Read-only: pass `mark_read: true` to also mark it read if it was received. An automatic reply has `auto_reply: true`: don't answer it. | Reading one message in detail. |
+| `get_message` | `{ message_id, offset?, include_full_text?, include_html?, mark_read? }` returns one message. Use `offset` to page through long content. Pass `mark_read: true` to also mark it read if it was received. Leave automatic replies (`auto_reply: true`) unanswered. | Reading one message in detail. |
 | `get_thread` | `{ thread_id, mark_read? }` returns the whole conversation in order. Read-only: pass `mark_read: true` to also mark its received messages read. | Following a back-and-forth. |
 | `mark_read` | `{ message_ids, read? }` marks up to 100 messages read, or unread with `read: false`. | Leaving a message unread for a person. |
 | `search_email` | `{ query, inbox_id?, limit? }` runs a ranked full-text search with snippets. | Finding old mail. |
@@ -151,7 +156,7 @@ https://agentboxd.com/docs/agent-signup
 | `draft_reply` | `{ message_id, instructions?, save? }` writes a suggested reply from the thread, the contact and the top knowledge docs (with citations). **Never sends.** `save: true` also stores it as a draft. Needs the workspace's AI processing set to `full`. | Preparing an answer to review before `reply_to_email` or `send_draft`. |
 | `create_draft` | `{ inbox_id, to?, cc?, bcc?, subject?, text?, html?, reply_to_message_id?, reply_all?, labels?, send_at?, data?, type? }` saves an email as a draft. Nothing is sent. | Human in the loop: a person reviews before it goes out. |
 | `list_drafts` | `{ inbox_id?, status?, thread_id?, limit?, cursor? }` lists drafts, newest first. | Seeing what waits for approval, is scheduled, or failed. |
-| `get_draft` | `{ inbox_id, draft_id }` returns one draft with its status, `send_at` and last `error`. | Checking a draft before sending it. |
+| `get_draft` | `{ inbox_id, draft_id, offset? }` returns one draft with its status, `send_at` and last `error`. Use `offset` to page through long content. | Checking a draft before sending it. |
 | `send_draft` | `{ inbox_id, draft_id }` sends it now through every send check (lists, suppressions, quota, caps, burst limit). | After approval. |
 | `schedule_draft` | `{ inbox_id, draft_id, send_at }` sends it automatically at `send_at` (1 minute to 30 days ahead). | Send later, e.g. in the recipient's morning. |
 | `cancel_draft` | `{ inbox_id, draft_id }` cancels a draft or its scheduled send. | Changing your mind. |

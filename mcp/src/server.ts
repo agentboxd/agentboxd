@@ -163,6 +163,9 @@ const since = z
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 /** get_message / get_thread: reading also marks received mail read (only the read state; repeating changes nothing). */
 const markRead = z.boolean().optional().describe('Also mark the received messages read (default false: reading stays read-only).');
+const bodyOffset = z.number().int().min(0).optional().describe(
+  'To read long content, start at 0 and repeat with next_offset until null. Keep the same options. Join each field across pages, including data_json before parsing it.',
+);
 
 /** Agent messaging (https://agentboxd.com/docs/agent-messaging): structured payload and message kind. */
 const data = z
@@ -472,6 +475,7 @@ export function createAgentboxdMcpServer(client: Agentboxd | ClientRef | null, o
         'Get one message by id: sender, recipients, subject, extracted_text (the new content, without quoted history/signature), detected verification code/link (ai.verification), attachment metadata and labels.',
       inputSchema: {
         message_id: id('Message id.'),
+        offset: bodyOffset,
         include_full_text: z
           .boolean()
           .optional()
@@ -481,10 +485,10 @@ export function createAgentboxdMcpServer(client: Agentboxd | ClientRef | null, o
       },
       annotations: readOnly,
     },
-    ({ message_id, include_html, include_full_text, mark_read }) =>
+    ({ message_id, include_html, include_full_text, mark_read, offset }) =>
       safe(async () => {
         const [m] = await markReceivedRead([await api().messages.get(message_id)], mark_read);
-        return jsonResult(formatMessage(m!, { includeHtml: include_html, includeFullText: include_full_text }), { untrusted: true });
+        return jsonResult(formatMessage(m!, { includeHtml: include_html, includeFullText: include_full_text, offset }), { untrusted: true });
       }),
   );
 
@@ -943,11 +947,11 @@ export function createAgentboxdMcpServer(client: Agentboxd | ClientRef | null, o
     {
       title: 'Get draft',
       description: 'Get one draft with its full text, recipients, status, send_at and, if a send was refused, the error.',
-      inputSchema: { inbox_id: inboxId, draft_id: draftId },
+      inputSchema: { inbox_id: inboxId, draft_id: draftId, offset: bodyOffset },
       annotations: readOnly,
     },
-    ({ inbox_id, draft_id }) =>
-      safe(async () => jsonResult(formatStoredDraft(await api().drafts.get(inbox_id, draft_id)), { untrusted: true })),
+    ({ inbox_id, draft_id, offset }) =>
+      safe(async () => jsonResult(formatStoredDraft(await api().drafts.get(inbox_id, draft_id), { offset }), { untrusted: true })),
   );
 
   server.registerTool(
