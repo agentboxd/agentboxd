@@ -3,6 +3,11 @@
 All notable changes to `@agentboxd/mcp`. This project follows [Semantic Versioning](https://semver.org/);
 while the version is 0.x, minor releases may contain breaking changes, which are always listed here.
 
+## Unreleased
+
+- `get_message` and `get_draft` can now page through long bodies and structured data with
+  `offset` and `next_offset`. Previews point to the correct tool and keep emoji intact at page boundaries (#21).
+
 ## 0.3.1 (2026-11-24)
 
 - Agent memory and recall: five tools, placed after `search_knowledge`. 61 tools in total (60 on the hosted server).

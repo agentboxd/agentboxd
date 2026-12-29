@@ -43,9 +43,16 @@ export const UNSCANNED_FILES_WARNING =
 export const MAX_TEXT_CHARS = 8000;
 export const MAX_LIST_TEXT_CHARS = 1500;
 
-export function truncate(text: string | null, max: number, more = 'Call get_message for the full text.'): string | null {
+// Use the same boundary for the end of one page and the start of the next.
+function boundary(text: string, index: number): number {
+  const previous = text.codePointAt(index - 1);
+  return previous !== undefined && previous > 0xffff ? index - 1 : index;
+}
+
+export function truncate(text: string | null, max: number, more: string): string | null {
   if (text === null || text.length <= max) return text;
-  return `${text.slice(0, max)}\n…[truncated: ${text.length - max} more characters. ${more}]`;
+  const end = boundary(text, max);
+  return `${text.slice(0, end)}\n…[truncated: ${text.length - end} more characters. ${more}]`;
 }
 
 /**
@@ -131,6 +138,7 @@ export function screeningNote(s: MessageScreening | null | undefined, withheld =
 
 export interface FormatOptions {
   maxChars?: number;
+  offset?: number;
   includeHtml?: boolean;
   /** Also include the full plain text (with quoted history) when it differs from extracted_text. */
   includeFullText?: boolean;
@@ -167,14 +175,35 @@ export function cardSummary(card: { name?: string; address?: string; handle?: st
   return `${card.name ?? '(unnamed)'} — ${who}; status ${card.status ?? 'unknown'}, assurance ${card.assurance ?? 'unknown'}${badges}.`;
 }
 
-/** Structured data inside the untrusted result, cut like text when it is long. */
-export function formatData(data: unknown, max: number): Record<string, unknown> {
-  if (data === undefined || data === null) return {};
-  const json = JSON.stringify(data);
-  if (json.length <= max) return { data };
-  return {
-    data_preview: `${json.slice(0, max)}…[truncated: ${json.length - max} more characters. Call get_message for the full data.]`,
-  };
+/** Keep ordinary previews readable. Explicit pages contain only joinable chunks, without in-band notes. */
+function formatBody<T extends Record<string, string | null>>(
+  fields: T,
+  data: unknown,
+  tool: 'get_message' | 'get_draft',
+  max: number,
+  offset?: number,
+) {
+  const json = data == null ? undefined : JSON.stringify(data);
+  const result = { ...fields };
+  const chunks: Record<string, string | null> = result;
+  if (offset === undefined) {
+    const more = `Call ${tool} with offset 0 and the same options to read in pages.`;
+    for (const [key, value] of Object.entries(fields)) {
+      chunks[key] = truncate(value, key === 'html' ? max * 4 : max, more);
+    }
+    if (json === undefined) return result;
+    return json.length <= max ? { ...result, data } : { ...result, data_preview: truncate(json, max, more) };
+  }
+
+  if (json !== undefined) chunks.data_json = json;
+  const end = offset + max;
+  let hasMore = false;
+  for (const [key, value] of Object.entries(chunks)) {
+    if (value === null) continue;
+    if (value.length > end) hasMore = true;
+    chunks[key] = value.slice(boundary(value, offset), boundary(value, end));
+  }
+  return { ...result, offset, next_offset: hasMore ? end : null };
 }
 
 /** "1 natively to an Agentboxd agent, 1 by email" for a sent message's delivery list. */
@@ -257,12 +286,13 @@ export function formatMessage(message: Message, opts: FormatOptions = {}) {
     ...(warning ? { warning } : {}),
     ...(aiCheck ? { ai_check: aiCheck } : {}),
     ...(screening ? { screening } : {}),
-    extracted_text: truncate(body, max),
+    ...formatBody({
+      extracted_text: body,
+      ...(opts.includeFullText && m.text !== null && m.text !== body ? { full_text: m.text } : {}),
+      ...(opts.includeHtml ? { html: m.html } : {}),
+    }, m.data, 'get_message', max, opts.offset),
     // The API cut the body for this list (src/services/bodies.ts loadListBodies), whatever was left out above.
-    ...(m.body_truncated ? { body_truncated: true, body_note: 'The body was cut for this list: call get_message for all of it.' } : {}),
-    ...formatData(m.data, max),
-    ...(opts.includeFullText && m.text !== null && m.text !== body ? { full_text: truncate(m.text, max) } : {}),
-    ...(opts.includeHtml ? { html: truncate(m.html, max * 4) } : {}),
+    ...(m.body_truncated ? { body_truncated: true, body_note: 'The body was cut for this list: call get_message with offset 0 to read in pages.' } : {}),
     ai: m.ai,
     // AI disclosure: the sender says an AI agent wrote/sent it. Unverified headers can be forged by anyone.
     ...(m.ai_disclosure
@@ -566,7 +596,7 @@ export function formatDraft(d: DraftReply, messageId: string) {
 }
 
 /** A stored Draft (drafts resource). Long bodies are truncated like messages. */
-export function formatStoredDraft(d: Draft, opts: { maxChars?: number } = {}) {
+export function formatStoredDraft(d: Draft, opts: { maxChars?: number; offset?: number } = {}) {
   const max = opts.maxChars ?? MAX_TEXT_CHARS;
   return {
     id: d.id,
@@ -578,10 +608,8 @@ export function formatStoredDraft(d: Draft, opts: { maxChars?: number } = {}) {
     ...(d.cc.length ? { cc: d.cc } : {}),
     ...(d.bcc.length ? { bcc: d.bcc } : {}),
     subject: d.subject,
-    text: truncate(d.text, max),
-    ...(d.html && !d.text ? { html: truncate(d.html, max * 4) } : {}),
+    ...formatBody({ text: d.text, ...(d.html && !d.text ? { html: d.html } : {}) }, d.data, 'get_draft', max, opts.offset),
     ...(d.type && d.type !== 'message' ? { type: d.type } : {}),
-    ...formatData(d.data, max),
     ...(d.attachments.length
       ? { attachments: d.attachments.map((a) => ({ id: a.id, filename: a.filename, content_type: a.content_type, size_bytes: a.size_bytes })) }
       : {}),
